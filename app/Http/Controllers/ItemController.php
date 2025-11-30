@@ -8,14 +8,45 @@ use Inertia\Inertia;
 
 class ItemController extends Controller
 {
-    
-    public function index()
-    {
-         $item = Item::orderBy('created_at', 'DESC')->paginate(10);
-        return Inertia::render('Item/Index', [
-            'item' => $item
+    public function index(Request $request){
+        // Ambil query string dari frontend
+        $search = $request->search;
+        $filterCategory = $request->category;
+        $sortField = $request->sort_field ?? 'created_at';
+        $sortDirection = $request->sort_direction ?? 'desc';
+
+        $item = Item::query()
+            // Search
+            ->when($search, function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%");
+            })
+
+            // Sorting
+            ->when($sortField && $sortDirection, function ($q) use ($sortField, $sortDirection) {
+                // whitelist agar user tidak bisa sort sembarangan
+                $allowedFields = ['name', 'price', 'created_at'];
+                if (!in_array($sortField, $allowedFields)) {
+                    $sortField = 'created_at';
+                }
+
+                $q->orderBy($sortField, $sortDirection);
+            })
+            ->paginate()
+            ->withQueryString(); // penting agar pagination tidak menghilangkan filter
+
+        return inertia('Item/Index', [
+            'item' => $item,
+
+            // Kirim kembali nilai filter agar UI tetap sinkron
+            'filters' => [
+                'search' => $search,
+                'sort_field' => $sortField,
+                'sort_direction' => $sortDirection,
+            ],
         ]);
+        
     }
+
 
     /**
      * Show the form for creating a new resource.
@@ -62,7 +93,7 @@ class ItemController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'price' => 'required|numeric|max:12|min:0',
+            'price' => 'required|numeric|min:0',
             'category' => 'required|string|max:255',
             'describ' => 'nullable|string',
         ]);
